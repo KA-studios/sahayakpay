@@ -11,14 +11,14 @@ export default {
       return env.ASSETS.fetch(request);
     }
 
-    const upstreamBase = (env.RENDER_API_URL || '').replace(/\/+$/, '');
+    const upstreamBase = (env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
     if (!upstreamBase) {
       return new Response(
         JSON.stringify({
           success: false,
           error: {
             code: 'PROXY_NOT_CONFIGURED',
-            message: 'RENDER_API_URL environment variable is not set on Cloudflare Pages',
+            message: 'EXPO_PUBLIC_API_URL environment variable is not set on Cloudflare Pages',
           },
         }),
         { status: 503, headers: { 'Content-Type': 'application/json' } }
