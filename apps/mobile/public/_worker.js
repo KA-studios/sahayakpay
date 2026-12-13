@@ -1,45 +1,52 @@
-const PROXY_PREFIXES = ['/api/', '/healthz', '/readyz'];
+const HEALTH_PATHS = new Set(['/healthz', '/readyz']);
+
+function failure(status, code) {
+  return Response.json({ success: false, error: {
+    code, message: 'Service temporarily unavailable. Please try again later.',
+  } }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const shouldProxy = PROXY_PREFIXES.some(
-      (prefix) => url.pathname === prefix || url.pathname.startsWith(prefix)
-    );
-
-    if (!shouldProxy) {
+    const isHealth = HEALTH_PATHS.has(url.pathname);
+    if (!isHealth && !url.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request);
     }
 
-    const upstreamBase = (env.EXPO_PUBLIC_API_URL || '').replace(/\/+$/, '');
-    if (!upstreamBase) {
-      return new Response(
-        JSON.stringify({
-          success: false,
-          error: {
-            code: 'PROXY_NOT_CONFIGURED',
-            message: 'EXPO_PUBLIC_API_URL environment variable is not set on Cloudflare Pages',
-          },
-        }),
-        { status: 503, headers: { 'Content-Type': 'application/json' } }
-      );
+    let upstream;
+    try {
+      upstream = new URL(env.RENDER_API_URL || '');
+      if (upstream.protocol !== 'https:' || upstream.username || upstream.password ||
+          upstream.pathname !== '/' || upstream.search || upstream.hash ||
+          upstream.origin === url.origin) throw new Error('Invalid origin');
+    } catch {
+      return failure(503, 'PROXY_NOT_CONFIGURED');
+    }
+    if (!isHealth && !env.X_ORIGIN_VERIFY?.trim()) {
+      return failure(503, 'PROXY_NOT_CONFIGURED');
     }
 
-    const targetUrl = `${upstreamBase}${url.pathname}${url.search}`;
+    // Assign pathname rather than resolving an untrusted relative URL.
+    upstream.pathname = url.pathname;
+    upstream.search = url.search;
     const headers = new Headers(request.headers);
     headers.delete('host');
-    if (env.X_ORIGIN_VERIFY) {
-      headers.set('X-Origin-Verify', env.X_ORIGIN_VERIFY);
+    headers.delete('X-Origin-Verify');
+    if (!isHealth) headers.set('X-Origin-Verify', env.X_ORIGIN_VERIFY);
+    try {
+      const response = await fetch(new Request(upstream, {
+        method: request.method,
+        headers,
+        body: ['GET', 'HEAD'].includes(request.method) ? undefined : request.body,
+        duplex: 'half',
+        redirect: 'manual',
+      }));
+      const result = new Response(response.body, response);
+      result.headers.set('Cache-Control', 'no-store');
+      return result;
+    } catch {
+      return failure(502, 'UPSTREAM_UNAVAILABLE');
     }
-
-    const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
-    const upstreamReq = new Request(targetUrl, {
-      method: request.method,
-      headers,
-      body: hasBody ? request.body : undefined,
-      redirect: 'manual',
-    });
-
-    return fetch(upstreamReq);
   },
 };
