@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { Platform } from 'react-native';
 import {
   getAccessTokenSync,
   getRefreshTokenSync,
@@ -16,10 +17,8 @@ export function registerSessionExpiredHandler(handler) {
 }
 
 function resolveApiBaseUrl() {
-  if (process.env.EXPO_PUBLIC_API_URL) {
-    return process.env.EXPO_PUBLIC_API_URL;
-  }
   if (
+    Platform.OS === 'web' &&
     typeof window !== 'undefined' &&
     window.location?.hostname &&
     window.location.hostname !== 'localhost' &&
@@ -27,14 +26,15 @@ function resolveApiBaseUrl() {
   ) {
     return '/api/v1';
   }
-  return 'http://localhost:5000/api/v1';
+  return (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000/api/v1').replace(/\/+$/, '');
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
+const API_TIMEOUT_MS = API_BASE_URL.startsWith('/') ? 60000 : 10000;
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 10000,
+  timeout: API_TIMEOUT_MS,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
@@ -57,7 +57,7 @@ async function performRefresh() {
   const res = await axios.post(
     `${API_BASE_URL}/auth/refresh`,
     refreshToken ? { refreshToken } : {},
-    { withCredentials: true, timeout: 10000 }
+    { withCredentials: true, timeout: API_TIMEOUT_MS }
   );
   const data = res?.data?.data;
   if (!data?.accessToken) {

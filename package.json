@@ -9,6 +9,7 @@
   "scripts": {
     "dev:api": "npm --workspace=@sahayakpay/api run dev",
     "dev:mobile": "npm --workspace=@sahayakpay/mobile run start",
+    "test:pages-proxy": "node --test scripts/test-pages-proxy.mjs",
     "test:api": "npm --workspace=@sahayakpay/api test",
     "test:api:pg": "node scripts/test-api-pg.mjs",
     "test:packages": "npm --workspaces --if-present run test"
